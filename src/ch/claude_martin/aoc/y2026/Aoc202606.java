@@ -8,14 +8,32 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public class Aoc202606 {
 	static Pattern P = Pattern.compile("(\\d+)");
 
+	value record Pos(int x, int y) implements Comparable<Pos> {
+
+		@Override
+		public int compareTo(Pos o) {
+			final int c = Integer.compare(this.x, o.x);
+			return c == 0 ? Integer.compare(this.y, o.y) : c;
+		}
+
+		@Override
+		public final String toString() {
+			return x + "/" + y;
+		}
+	}
+
+	static final Set<Pos> UNKNOWN = Set.of();
+
 	static class Light implements Comparable<Light> {
 		final int id;
 		final Set<Light> connected = new TreeSet<>();
-		int distanceToBorder = -1;
+
+		Set<Pos> positions = UNKNOWN;// no constraints yet
 
 		public Light(int id) {
 			this.id = id;
@@ -45,10 +63,8 @@ public class Aoc202606 {
 		}
 
 		int getDistanceToBorder() {
-			if (this.distanceToBorder > -1 || this.distanceToBorder == Integer.MAX_VALUE)
-				return distanceToBorder;
-			if (isOnBorder()) {
-				return this.distanceToBorder = 0;
+			if (this.isOnBorder()) {
+				return 0;
 			}
 			final Queue<Light> queue = new ArrayDeque<>(64);
 			final Set<Light> visited = new TreeSet<>();
@@ -60,7 +76,7 @@ public class Aoc202606 {
 				for (int i = 0; i < size; i++) {
 					final Light current = queue.remove();
 					if (current.isOnBorder())
-						return this.distanceToBorder = distance;
+						return distance;
 					for (Light next : current.connected)
 						if (visited.add(next))
 							queue.add(next);
@@ -68,6 +84,10 @@ public class Aoc202606 {
 				distance++;
 			}
 			throw new RuntimeException("Can't find border from  " + this);
+		}
+
+		public void setPosition(int x, int y) {
+			this.positions = Set.of(new Pos(x, y));// immutable because nobody should change this
 		}
 	}
 
@@ -106,9 +126,70 @@ public class Aoc202606 {
 		// IO.println(lights);
 
 		// part 1:
-		lights.stream().max(Comparator.comparing(Light::getDistanceToBorder))
-				.ifPresent(r -> IO.println(r.id + ": " + r.getDistanceToBorder()));
+		Light centre = lights.stream().max(Comparator.comparing(Light::getDistanceToBorder)).get();
+		IO.println(centre.id + ": " + centre.getDistanceToBorder());
 
+		// part 2:
+		// - The light with ID 1 goes at coordinates 47,30.
+		// - The light with ID 2 goes at coordinates 29,59.
+		// - The light with ID 3 goes at coordinates 56,35.
+
+		final var light1 = lights.ceiling(new Light(1));
+		light1.setPosition(47, 30);
+
+		final var light2 = lights.ceiling(new Light(2));
+		light2.setPosition(29, 59);
+
+		final var light3 = lights.ceiling(new Light(3));
+		light3.setPosition(56, 35);
+
+		final var light2026 = lights.ceiling(new Light(2026));
+
+		final Queue<Light> queue = new ArrayDeque<>(lights.size());
+
+		queue.add(light1);
+		queue.add(light2);
+		queue.add(light3);
+
+		for (int i = 1; i < 10; i++)
+			while (!queue.isEmpty()) {
+				Light light = queue.remove();
+				final var nbrs = light.connected;
+				for (Light nbr : nbrs) {
+					final var possiblePositions = light.positions.stream()
+							.flatMap(pos -> Stream.of(new Pos(pos.x + 1, pos.y), new Pos(pos.x, pos.y + 1),
+									new Pos(pos.x - 1, pos.y), new Pos(pos.x, pos.y - 1)))
+							.collect(Collectors.toCollection(TreeSet::new));// mutable if not UNKNOWN
+
+					if (nbr.positions == UNKNOWN) {
+						nbr.positions = possiblePositions;
+						queue.add(nbr);
+					} else if (nbr.positions.size() > 1) {
+						if (nbr.positions.retainAll(possiblePositions))
+							queue.add(nbr);
+					}
+					// do it again diagonally, so we can actually locate light2026:
+					for (Light nbr2 : nbr.connected) {
+						if (nbr2 == light)
+							continue;
+						if (nbr2.connected.stream().filter(nbrs::contains).count() < 2)
+							continue;
+						final var possiblePositions2 = light.positions.stream()
+								.flatMap(pos -> Stream.of(new Pos(pos.x + 1, pos.y + 1), new Pos(pos.x - 1, pos.y + 1),
+										new Pos(pos.x - 1, pos.y - 1), new Pos(pos.x + 1, pos.y - 1)))
+								.collect(Collectors.toCollection(TreeSet::new));// mutable if not UNKNOWN
+						if (nbr2.positions == UNKNOWN) {
+							nbr2.positions = possiblePositions2;
+							queue.add(nbr);
+						} else if (nbr2.positions.size() > 1) {
+							if (nbr2.positions.retainAll(possiblePositions2))
+								queue.add(nbr2);
+						}
+					}
+				}
+
+			}
+
+		IO.println(light2026.positions);
 	}
-
 }
