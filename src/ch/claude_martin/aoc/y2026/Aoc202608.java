@@ -1,45 +1,48 @@
 package ch.claude_martin.aoc.y2026;
 
-import static java.nio.charset.StandardCharsets.US_ASCII;
+import static java.math.BigInteger.*;
 
 import java.io.IOException;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 public class Aoc202608 {
 
+	static final BigInteger EIGHT = valueOf(8);
+
 	public static void main(String... args) throws IOException {
-		final var path = Path.of("./input/day08.txt");
+		try (final var reader = Files.newBufferedReader(Path.of("./input/day08.txt"))) {
+			final var seed = reader.readLine().split(":")[1].trim();
+			final var start = Long.parseLong(reader.readLine().split(":")[1].trim());
+			final var length = Long.parseLong(reader.readLine().split(":")[1].trim());
 
-		final String seed;
-		final int start;
-		final int length;
-
-		try (var reader = Files.newBufferedReader(path, US_ASCII)) {
-			seed = reader.readLine().split(":")[1].trim();
-			start = Integer.parseInt(reader.readLine().split(":")[1].trim());
-			length = Integer.parseInt(reader.readLine().split(":")[1].trim());
+			solve(seed, start, length);
+			solve(seed, 100000000000000L + start, length);
 		}
-
-		solve(seed, start, length);
 	}
 
-	private static void solve(final String seed, final int start, final int length) {
+	static void solve(String seed, long start, long length) {
 		IO.println("Seed: " + seed);
 		IO.println("Password start: " + start);
 		IO.println("Password length: " + length);
 
-		final var builder = new StringBuilder(start * 2);
-		builder.append(seed);
-		for (int n = 1; builder.length() < start + length; n++) {
-			for (int r = 2 * n; r > n; r--) {
-				builder.append(builder.charAt(r - 2));
-			}
-			IO.print(n);
-			IO.print(": ");
-			IO.println(builder);
+		final var end = start + length;
+		for (var i = start; i < end; i++) {
+			IO.print(get(i, seed));
 		}
+		IO.println();
+		IO.println();
+	}
 
-		IO.println(builder.substring(start - 1, start + length - 1));
+	static char get(long index, String seed) {
+		final var length = seed.length();
+		while (index >= length) {
+			final var excess = index - length;
+			final var trirow = ((long) Math.sqrt(8L * excess + 1L) - 1L) / 2L;
+			final var base = trirow * (1L + trirow) / 2L;
+			index = (trirow * 2L) - (excess - base);
+		}
+		return seed.charAt((int) index);
 	}
 }
