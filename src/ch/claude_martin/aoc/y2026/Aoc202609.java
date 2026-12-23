@@ -432,69 +432,77 @@ final class Board implements Cloneable {
 	/// Reduce tiles until nothing changes. Returns false if any tile's domain
 	/// becomes empty (contradiction).
 	boolean propagate() {
-		boolean changed;
-		do {
-			changed = false;
-			// Using x and y is probably not optimal, but it keeps me sane.
-			// TODO: This should use a work queue. I know what changed, so I really don't
-			// need to check every tile. The queue is already in the board. Should do the
-			// same as hasPrematureCycle and iterate based on a "mark".
-			for (int x = 0; x < this.rows; x++) {
-				for (int y = 0; y < this.columns; y++) {
-					Set set = this.get(x, y);
-					if (set.size() <= 1)
-						continue;
+		final var queue = new ArrayDeque<Integer>(rows * columns);
+		// seed: all tiles with size > 1
+		for (int i = 0; i < rows * columns; i++)
+			if (get(i).size() > 1)
+				queue.add(i);
 
-					final Set t = x > 0 ? this.get((x - 1), y) : Set.singleton(OBSTRUCTION);
-					final Set b = x + 1 < this.rows ? this.get((x + 1), y) : Set.singleton(OBSTRUCTION);
-					final Set l = y > 0 ? this.get(x, (y - 1)) : Set.singleton(OBSTRUCTION);
-					final Set r = y + 1 < this.columns ? this.get(x, (y + 1)) : Set.singleton(OBSTRUCTION);
+		while (!queue.isEmpty()) {
+			int idx = queue.poll();
+			Set set = get(idx);
+			if (set.size() <= 1)
+				continue;
 
-					Set reduced = set;
-					for (Tile tile : set) {
-						if (//@formatter:off
-						    // I open toward you, but you can't reciprocate
-								   (tile.up() && !t.anyDown()) 
-								|| (tile.down() && !b.anyUp()) //
-								|| (tile.left() && !l.anyRight())//
-								|| (tile.right() && !r.anyLeft())
-							// You open toward me, but I don't
-								|| (t.allDown() && !tile.up())//
-								|| (b.allUp() && !tile.down())//
-								|| (l.allRight() && !tile.left())//
-								|| (r.allLeft() && !tile.right())) {
-							reduced = reduced.remove(tile);
+			int x = idx / columns, y = idx % columns;
+
+			final Set t = x > 0 ? this.get((x - 1), y) : Set.singleton(OBSTRUCTION);
+			final Set b = x + 1 < this.rows ? this.get((x + 1), y) : Set.singleton(OBSTRUCTION);
+			final Set l = y > 0 ? this.get(x, (y - 1)) : Set.singleton(OBSTRUCTION);
+			final Set r = y + 1 < this.columns ? this.get(x, (y + 1)) : Set.singleton(OBSTRUCTION);
+
+			Set reduced = set;
+			for (Tile tile : set) {
+				if (//@formatter:off
+				    // I open toward you, but you can't reciprocate
+						   (tile.up() && !t.anyDown()) 
+						|| (tile.down() && !b.anyUp()) //
+						|| (tile.left() && !l.anyRight())//
+						|| (tile.right() && !r.anyLeft())
+					// You open toward me, but I don't
+						|| (t.allDown() && !tile.up())//
+						|| (b.allUp() && !tile.down())//
+						|| (l.allRight() && !tile.left())//
+						|| (r.allLeft() && !tile.right())) {
+					reduced = reduced.remove(tile);
 						}//@formatter:on
-					}
+			}
 
-					// patters to solve
-
-					if (reduced != set) {
-						this.set(x, y, reduced);
-						changed = true;
-						if (reduced.isEmpty())
-							return false;
-					}
+			if (reduced != set) {
+				set(idx, reduced);
+				if (reduced.isEmpty())
+					return false;
+				// enqueue the 4 neighbours (if unsolved)
+				if (x > 0 && get(idx - columns).size() > 1 && !queue.contains(idx - columns)) {
+					queue.add(idx - columns);
+				}
+				if (x + 1 < rows && get(idx + columns).size() > 1 && !queue.contains(idx + columns)) {
+					queue.add(idx + columns);
+				}
+				if (y > 0 && get(idx - 1).size() > 1 && !queue.contains(idx - 1)) {
+					queue.add(idx - 1);
+				}
+				if (y + 1 < columns && get(idx + 1).size() > 1 && !queue.contains(idx + 1)) {
+					queue.add(idx + 1);
 				}
 			}
-		} while (changed);
+		}
 		return true;
 	}
 
 	private boolean hasPrematureCycle(final int mark) {
+		final int[] visited = new int[rows * columns];
+		int generation = 0;
 		int undoPosition = undoSize;
 		while (mark <= --undoPosition) {
 			int x = this.undoIndices[undoPosition] / columns;
 			int y = this.undoIndices[undoPosition] % columns;
 			Set tile = this.get(x, y);
 			if (tile.size() == 1 && !tile.contains(OBSTRUCTION)) {
-				// TODO: This is allocated way too often. Simply resetting an existing array
-				// would already be better. Alternatively, it could be done with int[] for
-				// timestamps/generations.
-				final boolean[] visited = new boolean[this.rows * this.columns];
 				int current = x * columns + y;
 				int previous = -1;
-				visited[current] = true;
+				int visit = ++generation;
+				visited[current] = visit;
 				while (true) {
 					int next = -1;
 					// Try all directions
@@ -541,10 +549,10 @@ final class Board implements Cloneable {
 					if (next == -1)
 						break; // No valid move
 
-					if (visited[next])
+					if (visited[next] == visit)
 						return true; // Cycle found
 
-					visited[next] = true;
+					visited[next] = visit;
 					previous = current;
 					tile = this.get(current = next);
 					x = next / this.columns;
@@ -556,8 +564,9 @@ final class Board implements Cloneable {
 	}
 
 	/// Checks if this this is one circular connection (i.e. the solved puzzle).
-	/// TODO: This could be removed entirely by having hasPrematureCycle do the same.
-	boolean isOneCycle() {
+	/// This could be removed entirely by having hasPrematureCycle do the same. But I
+	/// don't really care enough about this right now.
+	boolean isSolved() {
 		int total = 0;
 		for (int i = 0; i < this.rows * this.columns; i++) {
 			final Set set = this.get(i);
@@ -628,39 +637,57 @@ final class Board implements Cloneable {
 
 	/// fill with backtracking until it's a single circular connection.
 	boolean fill() {
-		int bx = -1, by = -1, best = 99;
-		for (int x = 0; x < this.rows; x++) {
-			for (int y = 0; y < this.columns; y++) {
-				int s = this.get(x, y).size();
-				if (s > 1 && s < best) {
-					best = s;
-					bx = x;
-					by = y;
+		// I'm not sure the stack makes it faster, but recursion is usually not optimal.
+		value record Frame(int index, Set candidates, int mark) {
+			// Just two ints and a byte, but I need a custom queue to actually
+			// profit from values. ArrayDeque<Frame> would use references.
+		}
+		final var stack = new Frame[rows * columns];
+		int ptr = 0;
+		while (true) {
+			// Find most constrained tile.
+			int bx = -1, by = -1, best = 99;
+			for (int x = 0; x < this.rows; x++) {
+				for (int y = 0; y < this.columns; y++) {
+					int s = this.get(x, y).size();
+					if (s > 1 && s < best) {
+						best = s;
+						bx = x;
+						by = y;
+					}
 				}
 			}
-		}
 
-		if (bx == -1)
-			return this.isOneCycle();
-
-		for (Tile t : this.get(bx, by)) {
-			int mark = this.undoSize;
-
-			this.set(bx * this.columns + by, Set.singleton(t));
-
-			if (this.propagate()) {
-				if (this.hasPrematureCycle(mark)) {
-					if (this.isOneCycle())
-						return true; // solution found
-				} else {
-					if (this.fill()) // TODO This is still recursive. Could be optimised.
-						return true;
-				}
+			if (bx == -1) {
+				if (this.isSolved())
+					return true;
+			} else {
+				stack[ptr++] = new Frame(bx * this.columns + by, this.get(bx, by), this.undoSize);
 			}
-			this.undo(mark);
-		}
 
-		return false;
+			// Try next candidate, backtracking when necessary.
+			while (ptr != 0) {
+				final Frame frame = stack[--ptr];
+				this.undo(frame.mark());
+
+				if (frame.candidates().isEmpty())
+					continue;
+
+				final var tile = frame.candidates.min();
+				stack[ptr++] = new Frame(frame.index, frame.candidates.remove(tile), frame.mark);
+
+				this.set(frame.index(), Set.singleton(tile));
+
+				if (this.propagate() && !this.hasPrematureCycle(frame.mark()))
+					break;
+
+				if (this.isSolved())
+					return true;
+			}
+
+			if (ptr == 0)
+				return false;
+		}
 	}
 
 	long printAndCalculate() {
